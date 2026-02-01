@@ -1,0 +1,264 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// NOTE:
+// - 이 파일은 Postgres 운영/스테이징용 스키마입니다.
+// - 로컬에서 Docker가 없으면 `schema.prisma`(SQLite)로 계속 개발해도 됩니다.
+
+// ===== Auth (NextAuth/Prisma Adapter) =====
+model User {
+  id              String    @id @default(uuid())
+  email           String?   @unique
+  passwordHash    String?
+  name            String?
+  image           String?
+  emailVerified   DateTime?
+  isAdmin         Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  accounts        Account[]
+  sessions        Session[]
+
+  // 도메인 데이터
+  orders           Order[]
+  reviews          Review[]
+  questions        Question[]
+  answers          Answer[]
+  likes            Like[]
+  comments         Comment[]
+  challengeEntries ChallengeEntry[]
+}
+
+model Account {
+  id                String  @id @default(uuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Order {
+  id            String      @id @default(uuid())
+  anonId        String
+  userId        String?
+  createdAt     DateTime    @default(now())
+  status        String
+  paymentStatus String      @default("UNPAID") // UNPAID | PAID | FAILED | REFUNDED
+  subtotalKRW   Int
+  shippingKRW   Int
+  totalKRW      Int
+  addressJson   String?
+
+  // 결제 연동(Stripe 등)
+  paymentProvider     String? // "stripe" 등
+  paymentIntentId     String?
+  checkoutSessionId   String?
+
+  items       OrderItem[]
+  user        User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([anonId, createdAt])
+  @@index([userId, createdAt])
+  @@index([paymentStatus, createdAt])
+}
+
+model OrderItem {
+  id           String   @id @default(uuid())
+  orderId      String
+  slug         String
+  title        String
+  kind         String
+  qty          Int
+  unitPriceKRW Int
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+// ===== 커뮤니티 =====
+model Review {
+  id         String   @id @default(uuid())
+  anonId     String
+  userId     String?
+  targetType String
+  targetSlug String
+  rating     Int
+  body       String
+  createdAt  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([targetType, targetSlug, createdAt])
+  @@index([anonId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model Question {
+  id         String    @id @default(uuid())
+  anonId     String
+  userId     String?
+  targetType String
+  targetSlug String
+  title      String
+  body       String
+  createdAt  DateTime  @default(now())
+  answers    Answer[]
+  user       User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([targetType, targetSlug, createdAt])
+  @@index([anonId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model Answer {
+  id         String   @id @default(uuid())
+  questionId String
+  anonId     String
+  userId     String?
+  body       String
+  createdAt  DateTime @default(now())
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([questionId, createdAt])
+  @@index([anonId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model Like {
+  id         String   @id @default(uuid())
+  anonId     String
+  userId     String?
+  targetType String
+  targetSlug String
+  createdAt  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([anonId, targetType, targetSlug])
+  @@unique([userId, targetType, targetSlug])
+  @@index([targetType, targetSlug, createdAt])
+  @@index([userId, targetType, targetSlug, createdAt])
+}
+
+model Comment {
+  id         String   @id @default(uuid())
+  anonId     String
+  userId     String?
+  targetType String
+  targetSlug String
+  name       String?
+  body       String
+  createdAt  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([targetType, targetSlug, createdAt])
+  @@index([anonId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model ChallengeEntry {
+  id          String   @id @default(uuid())
+  anonId      String
+  userId      String?
+  challengeId String
+  nickname    String
+  startedAt   DateTime @default(now())
+  doneDays    Int      @default(0)
+  updatedAt   DateTime @updatedAt
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([anonId, challengeId])
+  @@unique([userId, challengeId])
+  @@index([challengeId, doneDays, updatedAt])
+  @@index([userId, challengeId, updatedAt])
+}
+
+// ===== Catalog (P0: Content/Product/Challenge DB화) =====
+model Content {
+  id                      String   @id @default(uuid())
+  slug                    String   @unique
+  kind                    String
+  title                   String
+  summary                 String
+  level                   String
+  minutes                 Int?
+  pages                   Int?
+  tocJson                 String?
+  bodyMarkdown            String?
+  publishedAt             DateTime?
+  relatedProductSlugsJson String?
+  tagsJson                String
+  instructor              String?
+  ratingAvg               Float    @default(0)
+  ratingCount             Int      @default(0)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  @@index([kind, level])
+  @@index([publishedAt])
+}
+
+model Product {
+  id          String   @id @default(uuid())
+  slug        String   @unique
+  kind        String
+  title       String
+  summary     String
+  priceKRW    Int
+  badge       String?
+  tagsJson    String
+  ratingAvg   Float    @default(0)
+  ratingCount Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([kind])
+  @@index([priceKRW])
+}
+
+model Challenge {
+  id        String   @id
+  title     String
+  subtitle  String
+  days      Int
+  spark     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([days])
+}
+

@@ -1,0 +1,262 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+// 초기 Phase 2: 로컬은 SQLite로 즉시 동작(설치/환경질문 없이 진행)
+// 이후 운영 단계에서 Postgres로 전환 예정:
+// datasource db { provider = "postgresql" url = env("DATABASE_URL") }
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ===== Auth (NextAuth/Prisma Adapter) =====
+model User {
+  id            String    @id @default(uuid())
+  email         String?   @unique
+  passwordHash  String?
+  name          String?
+  image         String?
+  emailVerified DateTime?
+  isAdmin       Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  accounts      Account[]
+  sessions      Session[]
+
+  // 도메인 데이터(로그인 이후)
+  orders         Order[]
+  reviews        Review[]
+  questions      Question[]
+  answers        Answer[]
+  likes          Like[]
+  comments       Comment[]
+  challengeEntries ChallengeEntry[]
+}
+
+model Account {
+  id                String  @id @default(uuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Order {
+  id          String      @id @default(uuid())
+  anonId      String      // 로그인 전 주문을 묶기 위한 익명 ID(cookie)
+  userId      String?
+  createdAt   DateTime    @default(now())
+  status      String
+  paymentStatus String    @default("UNPAID") // UNPAID | PAID | FAILED | REFUNDED
+  subtotalKRW Int
+  shippingKRW Int
+  totalKRW    Int
+  addressJson String?     // 실물 배송지(초기에는 JSON으로 저장, 이후 분리 가능)
+  paymentProvider   String?
+  paymentIntentId   String?
+  checkoutSessionId String?
+  items       OrderItem[]
+  user        User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([anonId, createdAt])
+  @@index([userId, createdAt])
+  @@index([paymentStatus, createdAt])
+}
+
+model OrderItem {
+  id           String   @id @default(uuid())
+  orderId      String
+  slug         String
+  title        String
+  kind         String
+  qty          Int
+  unitPriceKRW Int
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+// ===== 커뮤니티(Phase 2) =====
+model Review {
+  id         String   @id @default(uuid())
+  anonId     String
+  userId     String?
+  targetType String   // "content" | "product"
+  targetSlug String
+  rating     Int      // 1..5
+  body       String
+  createdAt  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([targetType, targetSlug, createdAt])
+  @@index([anonId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model Question {
+  id         String    @id @default(uuid())
+  anonId     String
+  userId     String?
+  targetType String    // "content" | "product"
+  targetSlug String
+  title      String
+  body       String
+  createdAt  DateTime  @default(now())
+  answers    Answer[]
+  user       User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([targetType, targetSlug, createdAt])
+  @@index([anonId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model Answer {
+  id         String   @id @default(uuid())
+  questionId String
+  anonId     String
+  userId     String?
+  body       String
+  createdAt  DateTime @default(now())
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([questionId, createdAt])
+  @@index([anonId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model Like {
+  id         String   @id @default(uuid())
+  anonId     String
+  userId     String?
+  targetType String   // "content" | "product"
+  targetSlug String
+  createdAt  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([anonId, targetType, targetSlug])
+  @@unique([userId, targetType, targetSlug])
+  @@index([targetType, targetSlug, createdAt])
+  @@index([userId, targetType, targetSlug, createdAt])
+}
+
+model Comment {
+  id         String   @id @default(uuid())
+  anonId     String
+  userId     String?
+  targetType String   // "content" | "product"
+  targetSlug String
+  name       String?
+  body       String
+  createdAt  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([targetType, targetSlug, createdAt])
+  @@index([anonId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model ChallengeEntry {
+  id          String   @id @default(uuid())
+  anonId      String
+  userId      String?
+  challengeId String
+  nickname    String
+  startedAt   DateTime @default(now())
+  doneDays    Int      @default(0)
+  updatedAt   DateTime @updatedAt
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([anonId, challengeId])
+  @@unique([userId, challengeId])
+  @@index([challengeId, doneDays, updatedAt])
+  @@index([userId, challengeId, updatedAt])
+}
+
+// ===== Catalog (P0: Content/Product/Challenge DB화) =====
+// 초기에는 JSON 문자열로 배열 데이터를 저장해 빠르게 전환합니다.
+// (추후: 정규화/관계 테이블/검색 최적화로 확장)
+model Content {
+  id                      String   @id @default(uuid())
+  slug                    String   @unique
+  kind                    String   // VOD | PDF | BLOG
+  title                   String
+  summary                 String
+  level                   String   // 입문 | 중급 | 고급
+  minutes                 Int?
+  pages                   Int?
+  tocJson                 String?  // string[]
+  bodyMarkdown            String?
+  publishedAt             DateTime?
+  relatedProductSlugsJson String?  // string[]
+  tagsJson                String   // string[]
+  instructor              String?
+  ratingAvg               Float    @default(0)
+  ratingCount             Int      @default(0)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  @@index([kind, level])
+  @@index([publishedAt])
+}
+
+model Product {
+  id          String   @id @default(uuid())
+  slug        String   @unique
+  kind        String   // 디지털 | 실물
+  title       String
+  summary     String
+  priceKRW    Int
+  badge       String?  // 인기 | 신규 | 할인
+  tagsJson    String   // string[]
+  ratingAvg   Float    @default(0)
+  ratingCount Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([kind])
+  @@index([priceKRW])
+}
+
+model Challenge {
+  id        String   @id // 예: starter-7days
+  title     String
+  subtitle  String
+  days      Int
+  spark     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([days])
+}
+
