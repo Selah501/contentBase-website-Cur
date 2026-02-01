@@ -1,0 +1,25 @@
+# dependencies / build
+**/node_modules/
+**/.next/
+**/dist/
+**/out/
+
+# logs
+**/*.log
+web/dev-*.log
+
+# env / secrets
+**/.env
+**/.env.*
+
+# prisma / db
+web/dev.db
+web/prisma/dev.db
+**/*.db-journal
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
